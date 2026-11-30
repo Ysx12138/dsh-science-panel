@@ -1,0 +1,30 @@
+import {test} from 'node:test';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+
+test('web search bridge parses results and exchanges MCP requests privately', {skip: process.platform === 'win32'}, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'science-web-search-'));
+  try {
+    execFileSync('python3', ['-c', String.raw`
+import importlib.util,json,os,pathlib,threading,time
+s=importlib.util.spec_from_file_location('bridge',os.environ['BRIDGE']);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
+p=m.Results();p.feed('''<a class="result-link" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2F">Test &amp; title</a><td class="result-snippet">A <b>small</b> snippet</td>''')
+assert p.items == [{'title':'Test & title','url':'https://example.org/','snippet':'A small snippet'}]
+assert not m.valid_query(' ') and not m.valid_query('x'*501)
+def host():
+ for _ in range(100):
+  files=list(m.BOX.glob('*.request'))
+  if files:
+   f=files[0];assert json.loads(f.read_text())['query']=='a query'
+   m.write_json(f.with_suffix('.response'),{'results':[{'url':'https://example.org/'}]});return
+  time.sleep(.02)
+ raise AssertionError('No request')
+t=threading.Thread(target=host);t.start()
+r=m.mcp({'method':'tools/call','params':{'name':'search_web','arguments':{'query':'a query'}}});t.join()
+assert not r['isError'] and 'example.org' in r['content'][0]['text']
+assert list(m.BOX.iterdir()) == []
+`], {env: {...process.env, SCIENCE_WEB_SEARCH_EXCHANGE: dir, BRIDGE: resolve('lib/web-search/bridge.py')}, stdio: 'pipe'});
+  } finally { rmSync(dir, {recursive: true, force: true}); }
+});
