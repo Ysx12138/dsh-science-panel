@@ -1,7 +1,7 @@
 {
   "name": "dsh-science-panel",
   "version": "0.1.0",
-  "description": "Open a locally running Claude Science instance inside DeepSeek Harness.",
+  "description": "Claude Science 中文面板 for DeepSeek Harness，提供界面汉化、模型服务配置与托管启动。",
   "repository": {"type":"git","url":"https://github.com/Ysx12138/dsh-science-panel.git"},
   "homepage": "https://github.com/Ysx12138/dsh-science-panel#readme",
   "bugs": {"url":"https://github.com/Ysx12138/dsh-science-panel/issues"},

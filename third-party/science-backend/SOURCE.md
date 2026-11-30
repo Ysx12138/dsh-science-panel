@@ -1,7 +1,11 @@
 # DSH Science Backend
 
-This development binary is a modified build of CSSwitch, copyright (c) 2026 shanjunjie, under MIT license. See `../CSSwitch-LICENSE`. The corresponding source for this draft is included at `backend-source/` in the repository.
+基于 CSSwitch（MIT 许可，Copyright (c) 2026 shanjunjie，见 `../CSSwitch-LICENSE`）修改构建，对应源码位于仓库 `backend-source/` 目录。
 
-The modifications provide a private stdin/stdout control interface, use `.dsh-science-backend` for separate state, suppress the extra browser window, and remove the launcher commands that alter the user's default keychain and keychain search list. The result is ad-hoc signed locally, not signed with an Apple Developer certificate.
+主要修改：
+- 提供私有 stdin/stdout 控制接口；
+- 使用 `.dsh-science-backend` 隔离运行状态；
+- 禁止自动弹出额外浏览器窗口；
+- 移除修改用户默认钥匙串及钥匙串搜索列表的启动命令。
 
-The backend and the removal of keychain preference changes have been verified with a real Science runtime on the development Mac. A clean-account installation remains unverified. This is a review prototype; third-party dependency and frontend license notices require further review before redistribution.
+签名状态：本地 ad-hoc 签名，未经 Apple Developer 证书签名。

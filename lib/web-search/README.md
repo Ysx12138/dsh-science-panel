@@ -1,26 +1,39 @@
-# Experimental Science web search connector (macOS)
+# Science 本地联网搜索桥接（实验性，macOS）
 
-This opt-in MCP connector lets Science search DuckDuckGo Lite when a model provider does not support Anthropic's server-side web search. It returns titles, snippets and links, not fetched page contents. This is a separate tool named `science-web-search/search_web`; it does not implement the native `web_search` or `web_fetch` protocol. The search page is not a stable API and may block requests or change markup. The search query is sent to DuckDuckGo; search snippets are untrusted external content.
+当所选模型服务不支持 Anthropic 服务端联网搜索时，可通过本目录下的两个可选脚本接入联网搜索（插件不会自动安装或启用）：
 
-## Manual setup
+- `bridge.py`：提供名为 `science-web-search/search_web` 的 MCP 搜索工具，仅返回标题、摘要与链接，不抓取网页正文。
+- `native_bridge.py`：本地 Anthropic Messages 代理适配器，将 `web_search_20250305` 转换为普通工具调用，查询所选搜索服务后，再以 Science 兼容的 `server_tool_use` / `web_search_tool_result` 块返回。
 
-The host worker and the MCP server must run as the same OS user and share a directory accessible in the MCP server's Science workspace. Create that directory with mode 0700; set `SCIENCE_WEB_SEARCH_EXCHANGE` to its absolute path for both processes. The directory must be dedicated to this connector. Start the host outside the Science sandbox:
+## 方式一：MCP 工具（`bridge.py`）
 
-```sh
-SCIENCE_WEB_SEARCH_EXCHANGE=/absolute/private/exchange python3 /absolute/path/bridge.py host
-```
+1. 创建一个仅当前用户可访问（`0700`）、且位于 Science 工作区可访问范围内的专用目录，并将绝对路径设为 `SCIENCE_WEB_SEARCH_EXCHANGE`。
+2. 在 Science 沙箱外启动宿主机进程（需与 MCP 服务使用同一系统用户和环境变量）：
+   ```sh
+   SCIENCE_WEB_SEARCH_EXCHANGE=/absolute/private/exchange python3 /absolute/path/bridge.py host
+   ```
+3. 在 Science 本地 MCP 配置中新增 `science-web-search`（保留已有配置）：
+   - 命令：`python3`
+   - 参数：`["/absolute/path/bridge.py", "mcp"]`
+   - 环境变量：`SCIENCE_WEB_SEARCH_EXCHANGE` 与上一步一致（脚本需对沙箱可读）
+4. 重新加载 connectors 或重启 Science 后台，即可调用 `science-web-search/search_web`。
 
-Add a `science-web-search` server to Science's local MCP configuration, preserving existing servers. Configure command `python3`, arguments `/absolute/path/bridge.py` and `mcp`, and the same `SCIENCE_WEB_SEARCH_EXCHANGE` environment value. The script must also be readable in the sandbox. Reload Science's connectors or restart its backend, then ask it to use `science-web-search/search_web`. The host process needs to stay running; a user-managed service can restart it on login.
+## 方式二：原生搜索适配代理（`native_bridge.py`）
 
-The exchange directory holds queries and results briefly; a crash can leave temporary files. Do not use a shared directory or put secrets in search queries. This prototype is not automatically installed by the plugin, does not provide page fetching, and has not been verified on Windows or after a full machine restart.
+需要 Python 3 和同目录的 `bridge.py`。启动前设置环境变量：
+- `SCIENCE_WEB_SEARCH_EXCHANGE`（`bridge.py` 所需交换目录）
+- `SCIENCE_MODEL_UPSTREAM`（可信的上游模型接口地址）
+- `SCIENCE_MODEL_PORT`（可选，监听端口，仅绑定 `localhost`）
 
-## Experimental native-search adapter
+## 选择搜索服务
 
-`native_bridge.py` is a separate, opt-in Anthropic Messages adapter for an upstream that accepts ordinary tool calls but not native server search or streaming. It translates `web_search_20250305` into an internal tool call, searches the selected provider, sends the results back to the model, and emits Science-compatible `server_tool_use` and `web_search_tool_result` blocks. It buffers upstream responses; it is not true streaming. Search terms are sent to the selected search provider and search snippets to the configured model provider. The `encrypted_content` field contains adapter-local base64 data, **not encrypted Anthropic content**. Citations are ordinary URLs, not Anthropic-authenticated citation objects.
+默认使用 `duckduckgo-lite`。如需使用 302.AI 博查或秘塔搜索，将 `SCIENCE_SEARCH_PROVIDER` 分别设为 `302-bocha` 或 `302-metaso`，并将 `SCIENCE_SEARCH_KEY_FILE` 设为存放 302.AI API 密钥的文件绝对路径。该文件须属于当前用户，权限为 `0600`。搜索请求会发送给所选服务；302.AI 搜索可能产生费用。不认识的服务名称会报错，不会自动切换服务。
 
-This is not a complete Anthropic implementation: native web fetch, domain/location filters, cache controls, simultaneous native search and client-tool calls, and searches beyond three per request are unsupported. Unsupported filters and simultaneous calls fail explicitly. It requires Python 3 and the adjacent `bridge.py`; set `SCIENCE_WEB_SEARCH_EXCHANGE` (required by that module), `SCIENCE_MODEL_UPSTREAM`, and optionally `SCIENCE_MODEL_PORT` before running. Bind only to localhost and use only with an upstream you trust with the supplied model credential. It is not automatically enabled or installed by the plugin. The DuckDuckGo HTML page is not a stable API; live testing showed both successful results and unparseable responses.
+## 限制
 
-
-### Search provider selection
-
-Set `SCIENCE_SEARCH_PROVIDER=302-bocha` (or `302-metaso`) and `SCIENCE_SEARCH_KEY_FILE` to an absolute, owner-only (0600) UTF-8 file containing a 302.AI API key to use the 302.AI Bocha or Metaso search endpoint instead of DuckDuckGo Lite. The query is sent to 302.AI / Metaso and the returned snippets are sent to the model provider; searches may incur 302.AI charges. The default remains `duckduckgo-lite` for existing setups. An unknown provider fails rather than silently changing destination.
+- 搜索摘要是非可信的第三方内容，会回传给模型服务；DuckDuckGo Lite 网页结构可能变化或限流。
+- 不支持网页正文抓取（`web_fetch`）、域名/地区过滤、缓存控制、单次请求超过 3 次搜索，以及原生搜索与客户端工具同时调用（不支持的请求会显式报错）。
+- `native_bridge.py` 会缓冲上游响应，并非真流式；其 `encrypted_content` 为本地 Base64 数据，并非 Anthropic 加密内容，引用是普通 URL，不是经过 Anthropic 验证的引用。
+- 原生代理只监听本机，模型密钥会发送给配置的上游模型服务；请仅配置可信服务。
+- 交换目录会短暂保存查询和结果，异常退出可能留下临时文件。请使用专用私有目录，勿在查询中包含密钥。
+- 插件不会自动安装或启用这些脚本；尚未在 Windows 或电脑完整重启后验证。

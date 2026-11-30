@@ -3,7 +3,7 @@ set -u
 project_dir="$(cd "$(dirname "$0")/.." && pwd -P)"
 missing=0
 if [ "$(uname -s)" != Darwin ] || [ "$(uname -m)" != arm64 ]; then
-  printf '当前后台仅支持 Apple Silicon Mac。\n'
+  printf '此检查脚本仅适用于 Apple Silicon Mac。\n'
   missing=1
 else
   printf '系统架构：Apple Silicon Mac\n'
@@ -23,5 +23,5 @@ else
   fi
 fi
 printf '\n在 DSH 的「插件 → 添加插件 → 安装第三方插件」中输入以下本地目录：\n%s\n' "$project_dir"
-printf '安装后选择 Claude Science → 模型设置，选择服务并填写对应的 API Key。\n'
+printf '安装后在左侧打开「Claude Science」，填写模型服务和 API Key 并启动。\n'
 exit "$missing"
