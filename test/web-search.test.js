@@ -23,6 +23,11 @@ class Fake:
 with patch('urllib.request.urlopen',return_value=Fake()) as f:
  result=m.search('a query');assert result['source']=='302.AI Metaso' and result['results'][0]['snippet']=='text'
  assert f.call_args.args[0].get_header('Authorization')=='Bearer fixture'
+os.environ['SCIENCE_SEARCH_PROVIDER']='302-bocha'
+class FakeBocha(Fake):
+ def read(self,n): return b'{"data":{"webPages":{"value":[{"name":"Paper","url":"https://example.org/paper","snippet":"source"}]}}}'
+with patch('urllib.request.urlopen',return_value=FakeBocha()):
+ result=m.search('paper');assert result['source']=='302.AI Bocha' and result['results'][0]['url']=='https://example.org/paper'
 key.unlink();os.environ.pop('SCIENCE_SEARCH_PROVIDER');os.environ.pop('SCIENCE_SEARCH_KEY_FILE')
 def host():
  for _ in range(100):

@@ -23,4 +23,4 @@ This is not a complete Anthropic implementation: native web fetch, domain/locati
 
 ### Search provider selection
 
-Set `SCIENCE_SEARCH_PROVIDER=302-metaso` and `SCIENCE_SEARCH_KEY_FILE` to an absolute, owner-only (0600) UTF-8 file containing a 302.AI API key to use the 302.AI Metaso search endpoint instead of DuckDuckGo Lite. The query is sent to 302.AI / Metaso and the returned snippets are sent to the model provider; searches may incur 302.AI charges. The default remains `duckduckgo-lite` for existing setups. An unknown provider fails rather than silently changing destination.
+Set `SCIENCE_SEARCH_PROVIDER=302-bocha` (or `302-metaso`) and `SCIENCE_SEARCH_KEY_FILE` to an absolute, owner-only (0600) UTF-8 file containing a 302.AI API key to use the 302.AI Bocha or Metaso search endpoint instead of DuckDuckGo Lite. The query is sent to 302.AI / Metaso and the returned snippets are sent to the model provider; searches may incur 302.AI charges. The default remains `duckduckgo-lite` for existing setups. An unknown provider fails rather than silently changing destination.
