@@ -13,6 +13,17 @@ s=importlib.util.spec_from_file_location('bridge',os.environ['BRIDGE']);m=import
 p=m.Results();p.feed('''<a class="result-link" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2F">Test &amp; title</a><td class="result-snippet">A <b>small</b> snippet</td>''')
 assert p.items == [{'title':'Test & title','url':'https://example.org/','snippet':'A small snippet'}]
 assert not m.valid_query(' ') and not m.valid_query('x'*501)
+from unittest.mock import patch
+key=m.BOX/'key';key.write_text('fixture');key.chmod(0o600)
+os.environ['SCIENCE_SEARCH_PROVIDER']='302-metaso';os.environ['SCIENCE_SEARCH_KEY_FILE']=str(key)
+class Fake:
+ def __enter__(self): return self
+ def __exit__(self,*args): pass
+ def read(self,n): return b'{"webpages":[{"title":"Title","link":"https://example.org","snippet":"text"}]}'
+with patch('urllib.request.urlopen',return_value=Fake()) as f:
+ result=m.search('a query');assert result['source']=='302.AI Metaso' and result['results'][0]['snippet']=='text'
+ assert f.call_args.args[0].get_header('Authorization')=='Bearer fixture'
+key.unlink();os.environ.pop('SCIENCE_SEARCH_PROVIDER');os.environ.pop('SCIENCE_SEARCH_KEY_FILE')
 def host():
  for _ in range(100):
   files=list(m.BOX.glob('*.request'))
