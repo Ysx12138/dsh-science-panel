@@ -102,11 +102,8 @@ test('gemini-notebook bridge handles ADC refresh, upstream MCP forwarding, uploa
     const badExt = join(workDir, 'script.py');
     await writeFile(badExt, 'print(1)');
 
-    const dataDir = join(root, 'science-data');
-    const orgId = '4a73a530-f299-49e7-ae7e-9f1af9adba2f';
-    await mkdir(join(dataDir, 'orgs', orgId), { recursive: true });
+    const dataDir = join(root, 'science-data-fresh');
     await mkdir(join(dataDir, 'mcp'), { recursive: true });
-    await writeFile(join(dataDir, 'active-org.json'), JSON.stringify({ org_uuid: orgId }));
     const mcpFile = join(dataDir, 'mcp', 'local-mcp.json');
     await writeFile(mcpFile, JSON.stringify({ servers: [{ name: 'existing-tool', command: '/bin/echo', args: [] }] }), { mode: 0o600 });
 
@@ -209,6 +206,7 @@ assert list(box.iterdir()) == []
     assert.equal(configured.servers[0].name, 'existing-tool');
     assert.equal(configured.servers[1].name, 'gemini-notebook');
     assert.equal(configured.servers[1].args[0], join(installDir, 'bridge.py'));
+    assert.equal(configured.servers[1].env.SCIENCE_GEMINI_NOTEBOOK_EXCHANGE, join(dataDir, 'mcp', 'gemini-notebook-exchange'));
     assert.equal((await stat(mcpFile)).mode & 0o777, 0o600);
     const backup = JSON.parse(await readFile(join(dataDir, 'mcp', 'local-mcp.before-gemini-notebook.json'), 'utf8'));
     assert.equal(backup.servers.length, 2);
@@ -223,6 +221,125 @@ assert list(box.iterdir()) == []
     assert.deepEqual(afterUninstall.servers.map(s => s.name), ['existing-tool']);
   } finally {
     await new Promise(resolve => mock.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('gemini-notebook panel route enforces auth, hides secrets, and handles connect/disconnect', async () => {
+  const { geminiNotebookHandler } = await import('../lib/gemini-notebook-panel.js');
+  const { Readable } = await import('node:stream');
+  const vm = await import('node:vm');
+  const root = await mkdtemp(join(tmpdir(), 'science-nb-panel-'));
+
+  const invoke = async (handler, method, body = '') => {
+    const req = Readable.from(body ? [body] : []);
+    req.method = method;
+    let text = '';
+    const res = { statusCode: 200, setHeader() {}, end(chunk = '') { text += chunk; } };
+    await handler(req, res);
+    return { status: res.statusCode, body: text };
+  };
+
+  try {
+    const dataDir = join(root, 'data');
+    const adcFile = join(root, 'adc.json');
+    await writeFile(adcFile, JSON.stringify({
+      type: 'authorized_user',
+      client_id: 'cid',
+      client_secret: 'super-secret-value',
+      refresh_token: 'super-refresh-token',
+      quota_project_id: 'gen-lang-test-1234',
+    }), { mode: 0o600 });
+
+    const paths = {
+      dataDir,
+      adcPaths: [adcFile],
+      installDir: join(root, 'install'),
+      plistPath: join(root, 'test.plist'),
+      adcOut: adcFile,
+    };
+    let configured = false;
+    let daemonRunning = false;
+    const calls = [];
+    const options = {
+      platform: 'darwin',
+      paths,
+      checkDaemon: async () => daemonRunning,
+      runBridge: async (args) => {
+        calls.push(args);
+        if (args[0] === 'setup') {
+          configured = true;
+          daemonRunning = true;
+          await mkdir(join(dataDir, 'mcp'), { recursive: true });
+          await writeFile(join(dataDir, 'mcp', 'local-mcp.json'), JSON.stringify({ servers: [{ name: 'gemini-notebook' }] }));
+        } else if (args[0] === 'uninstall') {
+          configured = false;
+          daemonRunning = false;
+          await writeFile(join(dataDir, 'mcp', 'local-mcp.json'), JSON.stringify({ servers: [] }));
+        }
+        return { stdout: '', stderr: '' };
+      },
+    };
+
+    const denied = geminiNotebookHandler({ requestRejection() { return 403; } }, options);
+    assert.equal((await invoke(denied, 'GET')).status, 403);
+
+    const handler = geminiNotebookHandler({ requestRejection() {} }, options);
+    const getRes = await invoke(handler, 'GET');
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.body.includes('super-secret-value'), false);
+    assert.equal(getRes.body.includes('super-refresh-token'), false);
+    assert.deepEqual(JSON.parse(getRes.body), {
+      supported: true,
+      connected: false,
+      credentialsReady: true,
+      daemonRunning: false,
+      projectId: 'gen-lang-test-1234',
+    });
+
+    const badConnect = await invoke(handler, 'POST', JSON.stringify({ action: 'connect', clientConfig: '{"not":"oauth"}' }));
+    assert.equal(badConnect.status, 400);
+
+    const okConnect = await invoke(handler, 'POST', JSON.stringify({ action: 'connect' }));
+    assert.equal(okConnect.status, 200);
+    assert.equal(JSON.parse(okConnect.body).connected, true);
+    assert.equal(calls[0][0], 'setup');
+
+    const okDisconnect = await invoke(handler, 'POST', JSON.stringify({ action: 'disconnect' }));
+    assert.equal(okDisconnect.status, 200);
+    assert.equal(JSON.parse(okDisconnect.body).connected, false);
+    assert.equal(calls[1][0], 'uninstall');
+
+    // Verify client panel renders the Gemini Notebook button after Skip.
+    let factory;
+    let cursor = 0;
+    const state = [];
+    const React = {
+      createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+      useRef: init => ({ current: init }),
+      useEffect() {},
+      useState(init) {
+        const i = cursor++;
+        if (!(i in state)) state[i] = init;
+        return [state[i], v => { state[i] = typeof v === 'function' ? v(state[i]) : v; }];
+      },
+    };
+    vm.runInNewContext(await readFile(new URL('../lib/client.js', import.meta.url), 'utf8'), {
+      window: { __ModuleLoader__: { load(x) { factory = x.factory; } } },
+      URL,
+      console,
+      fetch: async () => ({ ok: true, json: async () => ({}) }),
+    });
+    let panel;
+    factory(() => React).apply({ slots: { inject(_n, fn) { fn(); }, register(e, f) { if (e.key === 'science-local') panel = f; } } });
+    const render = () => { cursor = 0; return panel(); };
+    const flatten = (n, out = []) => { if (n && typeof n === 'object' && n.type) { out.push(n); for (const c of n.children) flatten(c, out); } return out; };
+    const startupTree = render();
+    const skip = flatten(startupTree.children[0].type(startupTree.children[0].props)).find(n => n.props.className === 'science-skip');
+    skip.props.onClick();
+    const mainNodes = flatten(render());
+    assert.ok(mainNodes.some(n => n.type === 'button' && n.children.includes('Gemini Notebook')));
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });

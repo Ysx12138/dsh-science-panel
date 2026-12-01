@@ -809,10 +809,14 @@ def run_setup(args):
             )
 
     data_dir = Path(args.data_dir).expanduser()
-    org_id = detect_org_id(data_dir, explicit_org=args.org)
-    exchange_dir = Path(args.exchange_dir).expanduser() if args.exchange_dir else (
-        data_dir / 'orgs' / org_id / 'workspaces' / '_mcp-gemini-notebook' / 'notebook-exchange'
-    )
+    data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if args.exchange_dir:
+        exchange_dir = Path(args.exchange_dir).expanduser()
+    elif args.org:
+        org_id = detect_org_id(data_dir, explicit_org=args.org)
+        exchange_dir = data_dir / 'orgs' / org_id / 'workspaces' / '_mcp-gemini-notebook' / 'notebook-exchange'
+    else:
+        exchange_dir = data_dir / 'mcp' / 'gemini-notebook-exchange'
     ensure_private_dir(exchange_dir.parent)
     ensure_private_dir(exchange_dir)
 
