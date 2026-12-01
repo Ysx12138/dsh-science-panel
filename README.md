@@ -23,6 +23,7 @@ macOS 用户可在克隆目录运行 `./scripts/check-prerequisites.sh` 检查�
 - **中文输出偏好**：在保留原系统指令的前提下，为模型追加简体中文回复偏好（用户指定其他语言时优先遵循用户要求）。
 - **独立运行与下载**：Science 运行在 DSH 独立数据目录内；产物文件下载到系统「下载」文件夹，同名自动编号。
 - **实验性联网搜索**：`lib/web-search/` 提供可选的本地 DuckDuckGo 搜索桥接，需手动配置，详见 [lib/web-search/README.md](lib/web-search/README.md)。
+- **Gemini Notebook MCP**：点击主面板顶部「Gemini Notebook」即可通过界面一键接入 Google Gemini Notebook（NotebookLM），支持 URL 归档与本地 PDF/Markdown 直传，详见 [lib/gemini-notebook/README.md](lib/gemini-notebook/README.md)。
 
 ## 当前限制
 
