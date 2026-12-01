@@ -788,9 +788,14 @@ def write_launchd_plist(plist_path, script_path, exchange_dir, project_id, adc_p
 def reload_launchd(plist_path):
     domain = f'gui/{os.getuid()}'
     subprocess.run(['launchctl', 'bootout', f'{domain}/{LAUNCH_AGENT_LABEL}'], capture_output=True, check=False)
-    proc = subprocess.run(['launchctl', 'bootstrap', domain, str(plist_path)], capture_output=True, text=True, check=False)
-    if proc.returncode != 0:
-        raise SystemExit(f'launchctl bootstrap failed: {proc.stderr.strip() or proc.stdout.strip()}')
+    last_err = ''
+    for attempt in range(10):
+        proc = subprocess.run(['launchctl', 'bootstrap', domain, str(plist_path)], capture_output=True, text=True, check=False)
+        if proc.returncode == 0:
+            return
+        last_err = proc.stderr.strip() or proc.stdout.strip()
+        time.sleep(0.15)
+    raise SystemExit(f'launchctl bootstrap failed: {last_err}')
 
 
 def run_setup(args):
@@ -825,8 +830,10 @@ def run_setup(args):
     installed_script = install_dir / 'bridge.py'
     src_script = Path(__file__).resolve()
     if src_script != installed_script.resolve():
-        shutil.copy2(src_script, installed_script)
-        os.chmod(installed_script, 0o755)
+        tmp_script = installed_script.with_name(f'.bridge.{uuid.uuid4().hex}.tmp')
+        shutil.copy2(src_script, tmp_script)
+        os.chmod(tmp_script, 0o755)
+        os.replace(tmp_script, installed_script)
 
     mcp_file = data_dir / 'mcp' / 'local-mcp.json'
     update_local_mcp_json(
