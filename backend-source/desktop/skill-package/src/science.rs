@@ -158,7 +158,7 @@ pub fn open_science_health_session_before(
                 "初始化 Science health control 客户端失败",
             )
         })?;
-    let auth_timeout = remaining_timeout(deadline, Duration::from_secs(5))?;
+    let auth_timeout = remaining_timeout(deadline, Duration::from_secs(15))?;
     let auth_cookie = authenticate_health(&client, &origin, &nonce, auth_timeout)?;
     Ok(ScienceHealthSession {
         client,
@@ -592,7 +592,7 @@ fn fresh_control_url_before(
     let output = output_with_timeout(&mut command, deadline)?;
     if !output.success {
         return Err(
-            AttachError::new("SCIENCE_CONTROL_FAILED", "claude-science url 非零退出")
+            AttachError::new("SCIENCE_CONTROL_UNAVAILABLE", "claude-science url 非零退出")
                 .retryable(true),
         );
     }

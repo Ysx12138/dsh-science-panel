@@ -856,7 +856,7 @@ impl OneClickFailure {
 // launch budget.
 const SCIENCE_DB_REVERIFY_BUDGET_MS: u64 = 305_000;
 const SCIENCE_DB_RECOVERY_RESTART_BUDGET_MS: u64 = 30 * 60 * 1_000 + 10_000;
-const SCIENCE_HEALTH_BOOTSTRAP_BUDGET_MS: u64 = 20_000;
+const SCIENCE_HEALTH_BOOTSTRAP_BUDGET_MS: u64 = 90_000;
 
 fn science_db_reverify_budget_ms() -> u64 {
     #[cfg(test)]
@@ -907,12 +907,23 @@ pub(super) fn science_health_control_error(
             "SCIENCE_HEALTH_UNREACHABLE"
                 | "SCIENCE_HEALTH_TIMEOUT"
                 | "SCIENCE_CONTROL_TIMEOUT"
+                | "SCIENCE_CONTROL_UNAVAILABLE"
                 | "SCIENCE_HEALTH_HTTP_STATUS"
         )
     {
         "science_api_health_unreachable".into()
     } else {
-        format!("science_api_health_control_failed code={}", error.code)
+        // Only fixed labels are reported; never expose nonce, credentials or URLs.
+        let detail = match error.message.as_str() {
+            "Science health nonce 未返回严格 operon_auth cookie" => "invalid_auth_cookie",
+            "Science control URL 不是预期的本机端口" => "unexpected_control_origin",
+            "Science control URL 缺少唯一合法 nonce" => "invalid_control_nonce",
+            "Science health control URL nonce 不符合 64-hex 合同" => "invalid_health_nonce",
+            "claude-science url 必须只返回一个本机 HTTP URL" => "invalid_control_output",
+            "受控 Science 临时路径不是安全目录" => "unsafe_temp_directory",
+            _ => "unspecified",
+        };
+        format!("science_api_health_control_failed code={} detail={}", error.code, detail)
     }
 }
 
@@ -963,7 +974,7 @@ fn wait_for_science_db_reverify(
         if !ScienceHostAdapter::receipt_is_current(token, runtime) {
             return Err("science_db_listener_identity_changed".into());
         }
-        match authenticated_science_db_health(&session, remaining.min(Duration::from_secs(5))) {
+        match authenticated_science_db_health(&session, remaining.min(Duration::from_secs(15))) {
             Ok(state) => {
                 if !ScienceHostAdapter::receipt_is_current(token, runtime) {
                     return Err("science_db_listener_identity_changed".into());
