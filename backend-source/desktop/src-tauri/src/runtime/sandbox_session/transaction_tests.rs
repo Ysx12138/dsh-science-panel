@@ -87,6 +87,13 @@ fn health_bootstrap_retries_only_explicit_transport_failures() {
         uncertain: false,
     });
     assert_eq!(transient, "science_api_health_unreachable");
+    let transient_cli = science_health_control_error(AttachError {
+        code: "SCIENCE_CONTROL_UNAVAILABLE".into(),
+        message: "CLI temporarily unavailable".into(),
+        retryable: true,
+        uncertain: false,
+    });
+    assert_eq!(transient_cli, "science_api_health_unreachable");
 
     for code in [
         "SCIENCE_RUNTIME_CHANGED",
